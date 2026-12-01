@@ -42,6 +42,18 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+
+  /* Kurva Pegas Fisika Apple (Native CSS linear() Spring Easing) */
+  --apple-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 18.8%,
+    1.077 21.1%, 1.119 23.8%, 1.131 26.2%, 1.124 28.8%, 1.071 34.4%,
+    1.018 40.3%, 0.992 45.6%, 0.985 50.6%, 0.994 60%, 1.002 72.1%, 1
+  );
+  --apple-spring-smooth: linear(
+    0, 0.006, 0.025 2.1%, 0.101 4.8%, 0.537 13.9%, 0.742 19%,
+    0.891 24.5%, 0.985 30.7%, 1.023 34.2%, 1.045 38.1%, 1.049 41.3%,
+    1.042 45.3%, 1.012 55.4%, 0.997 61.6%, 0.993 68.6%, 1 100%
+  );
 }
 
 *, *::before, *::after {
@@ -51,8 +63,8 @@
 }
 
 html, body {
-  overflow-x: hidden;
-  max-width: 100vw;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 body {
@@ -102,31 +114,31 @@ body {
 
 ::view-transition-old(dynamic-island),
 ::view-transition-new(dynamic-island) {
-  animation-duration: 0.32s;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-duration: 0.48s;
+  animation-timing-function: var(--apple-spring-smooth);
   overflow: clip;
 }
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 0.22s;
+  animation-duration: 0.24s;
 }
 
 header.app-header {
   position: sticky;
-  top: 0.75rem;
+  top: max(0.75rem, env(safe-area-inset-top));
   z-index: 100;
   view-transition-name: dynamic-island;
-  animation: island-fluid-morph-1s 1s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: island-spring-entrance 0.75s var(--apple-spring-smooth) both;
   width: -moz-fit-content;
   width: fit-content;
   max-width: min(1180px, calc(100% - 1.5rem));
-  margin: 0.6rem auto 1.25rem;
-  padding: 0.35rem 0.75rem 0.35rem 0.45rem;
+  margin: 0.65rem auto 1.25rem;
+  padding: 0.38rem 0.75rem 0.38rem 0.5rem;
   overflow: hidden;
   background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 9999px;
   box-shadow: 
@@ -134,8 +146,23 @@ header.app-header {
     0 1px 3px rgba(0, 0, 0, 0.25),
     inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
     inset 0 -1px 2px 0 rgba(0, 0, 0, 0.3);
-  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  transform-origin: center center;
+  transition:
+    transform 0.5s var(--apple-spring-smooth),
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.4s ease;
+  transform-origin: center top;
+  will-change: transform;
+}
+
+header.app-header.island-scrolled {
+  background: rgba(15, 23, 42, 0.94);
+  border-color: rgba(255, 255, 255, 0.24);
+  transform: scale(0.975);
+  box-shadow: 
+    0 24px 48px -8px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(37, 99, 235, 0.18),
+    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.42);
 }
 
 header.app-header::after {
@@ -171,12 +198,17 @@ header.app-header::after {
 }
 
 header.app-header:hover {
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.3);
+  transform: scale(1.012);
   box-shadow: 
     0 24px 48px -10px rgba(0, 0, 0, 0.5),
-    0 2px 6px rgba(0, 0, 0, 0.3),
+    0 2px 10px rgba(59, 130, 246, 0.22),
     inset 0 1px 2px 0 rgba(255, 255, 255, 0.5),
     inset 0 -1px 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+header.app-header.island-scrolled:hover {
+  transform: scale(0.99);
 }
 
 .header-inner {
@@ -276,14 +308,14 @@ header.app-header:hover {
 
 /* Dynamic Island buttons */
 header.app-header .btn {
-  animation: island-action-pop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: island-action-pop 0.52s var(--apple-spring) both;
 }
 
-header.app-header .btn:nth-of-type(1) { animation-delay: 0.02s; }
-header.app-header .btn:nth-of-type(2) { animation-delay: 0.05s; }
-header.app-header .btn:nth-of-type(3) { animation-delay: 0.08s; }
-header.app-header .btn:nth-of-type(4) { animation-delay: 0.11s; }
-header.app-header .btn:nth-of-type(5) { animation-delay: 0.14s; }
+header.app-header .btn:nth-of-type(1) { animation-delay: 0.04s; }
+header.app-header .btn:nth-of-type(2) { animation-delay: 0.08s; }
+header.app-header .btn:nth-of-type(3) { animation-delay: 0.12s; }
+header.app-header .btn:nth-of-type(4) { animation-delay: 0.16s; }
+header.app-header .btn:nth-of-type(5) { animation-delay: 0.20s; }
 
 header.app-header .btn-secondary {
   background: rgba(255, 255, 255, 0.1);
@@ -294,17 +326,21 @@ header.app-header .btn-secondary {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.2);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    transform 0.42s var(--apple-spring),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
 }
 
 header.app-header .btn-secondary:hover {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.4);
-  transform: translateY(-1px) scale(1.02);
+  border-color: rgba(255, 255, 255, 0.42);
+  transform: translateY(-1.5px) scale(1.04);
   box-shadow: 
-    0 6px 16px -2px rgba(0, 0, 0, 0.25),
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.35);
+    0 6px 16px -2px rgba(0, 0, 0, 0.28),
+    inset 0 1px 2px 0 rgba(255, 255, 255, 0.38);
 }
 
 header.app-header .btn-danger-outline {
@@ -316,16 +352,20 @@ header.app-header .btn-danger-outline {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.15);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    transform 0.42s var(--apple-spring),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
 }
 
 header.app-header .btn-danger-outline:hover {
   background: rgba(239, 68, 68, 0.3);
   color: #ffffff;
   border-color: rgba(239, 68, 68, 0.6);
-  transform: translateY(-1px) scale(1.02);
+  transform: translateY(-1.5px) scale(1.04);
   box-shadow: 
-    0 6px 16px -2px rgba(239, 68, 68, 0.3),
+    0 6px 16px -2px rgba(239, 68, 68, 0.32),
     inset 0 1px 2px 0 rgba(255, 255, 255, 0.3);
 }
 
@@ -423,29 +463,38 @@ header.app-header .meta-tag {
     width: -moz-fit-content;
     width: fit-content;
     max-width: calc(100% - 1rem);
-    margin: 0.4rem auto 0.85rem;
-    padding: 0.3rem 0.55rem;
+    margin: 0.45rem auto 0.9rem;
+    padding: 0.35rem 0.6rem;
     border-radius: 9999px;
   }
   .header-inner {
     flex-wrap: nowrap;
     justify-content: center;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.45rem;
     width: auto;
   }
   .brand-title {
-    padding-left: 0;
-    padding-right: 0;
+    padding: 0.1rem 0.25rem;
     flex-shrink: 0;
   }
   .brand-logo {
     width: 34px;
     height: 34px;
   }
-  /* Pada HP/layar kecil, sembunyikan teks judul sekolah/brand agar hanya ikon logo yang tampil */
-  .brand-title .brand-text {
+  /* Di dashboard (/daftar) yang memiliki banyak tombol aksi, sembunyikan teks brand agar 5 ikon muat rapi */
+  .header-inner:has(.header-actions) .brand-text {
     display: none !important;
+  }
+  /* Di Beranda (/), Siswa (/siswa), dan Masuk (/masuk), tetap tampilkan nama sekolah ringkas */
+  .header-inner:not(:has(.header-actions)) .brand-text {
+    display: flex !important;
+  }
+  .header-inner:not(:has(.header-actions)) .brand-school {
+    font-size: 0.85rem;
+  }
+  .header-inner:not(:has(.header-actions)) .brand-sub {
+    display: none;
   }
   .header-actions {
     flex-wrap: nowrap;
@@ -457,58 +506,47 @@ header.app-header .meta-tag {
     height: 18px;
     margin-right: 0.15rem;
   }
-  header.app-header .btn {
+  /* Hanya tombol aksi di dashboard yang diciutkan menjadi ikon bulat 36px */
+  header.app-header .header-actions .btn {
     width: 36px !important;
     height: 36px !important;
     min-height: 36px !important;
   }
-  header.app-header .btn svg {
+  header.app-header .header-actions .btn svg {
     width: 16px;
     height: 16px;
     margin: 0;
+  }
+  /* Tombol navigasi di .header-meta (mis. "Beranda" di /siswa dan /masuk) tetap berbentuk kapsul rapi */
+  header.app-header .header-meta .btn {
+    width: auto !important;
+    height: auto !important;
+    min-height: 34px !important;
+    padding: 0.32rem 0.78rem !important;
+    font-size: 0.8125rem !important;
+    white-space: nowrap;
+  }
+  header.app-header .header-meta .btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
   }
   header.app-header .meta-tag {
     display: none;
   }
 }
 
-/* Dynamic Island Keyframe Animations & Accessibility */
-@keyframes island-fluid-morph-1s {
+/* Dynamic Island Keyframe Animations (Native CSS Spring Physics) & Accessibility */
+@keyframes island-spring-entrance {
   0% {
-    opacity: 0.8;
-    transform: translateY(-8px) scaleX(0.85) scaleY(0.92);
-  }
-  38% {
-    /* Melebar anggun (Fluid Expansion) */
-    opacity: 1;
-    transform: translateY(0) scaleX(1.08) scaleY(1.02);
-    border-color: rgba(255, 255, 255, 0.35);
-    box-shadow: 
-      0 26px 50px -10px rgba(37, 99, 235, 0.3),
-      0 20px 40px -10px rgba(0, 0, 0, 0.5),
-      inset 0 1px 2px 0 rgba(255, 255, 255, 0.7);
-  }
-  68% {
-    /* Menyempit kenyal (Elastic Squeeze) */
-    transform: scaleX(0.96) scaleY(0.98);
-    box-shadow: 
-      0 18px 35px -10px rgba(0, 0, 0, 0.45),
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35);
-  }
-  85% {
-    /* Rebound mikro alami khas pegas Apple */
-    transform: scaleX(1.012) scaleY(1.006);
+    opacity: 0;
+    transform: translateY(-18px) scale(0.76);
+    filter: blur(8px);
   }
   100% {
-    /* Mendarat sempurna pada bentuk aslinya */
     opacity: 1;
-    transform: scale(1);
-    border-color: rgba(255, 255, 255, 0.16);
-    box-shadow: 
-      0 20px 40px -10px rgba(0, 0, 0, 0.45),
-      0 1px 3px rgba(0, 0, 0, 0.25),
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
-      inset 0 -1px 2px 0 rgba(0, 0, 0, 0.3);
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
   }
 }
 
@@ -520,45 +558,30 @@ header.app-header .meta-tag {
       0 20px 40px -10px rgba(0, 0, 0, 0.45),
       inset 0 1px 1px 0 rgba(255, 255, 255, 0.35);
   }
-  50% {
-    transform: scale(1.08) translateY(2px);
-    box-shadow: 
-      0 32px 64px -10px rgba(37, 99, 235, 0.5),
-      0 0 30px rgba(255, 255, 255, 0.3),
-      inset 0 1px 3px 0 rgba(255, 255, 255, 0.9);
+  45% {
+    transform: scale(0.94);
   }
   100% {
-    transform: scale(1.14) translateY(3px);
-    opacity: 0.92;
+    transform: scale(1.06) translateY(2px);
+    box-shadow: 
+      0 28px 56px -10px rgba(37, 99, 235, 0.42),
+      0 0 24px rgba(255, 255, 255, 0.25),
+      inset 0 1px 2.5px 0 rgba(255, 255, 255, 0.8);
   }
 }
 
 header.app-header.island-launching {
-  animation: island-app-launch 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-}
-
-@keyframes island-spring-in {
-  0% {
-    opacity: 0.88;
-    transform: translateY(-6px) scale(0.96);
-  }
-  65% {
-    transform: translateY(1px) scale(1.006);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  animation: island-app-launch 0.38s var(--apple-spring) forwards !important;
 }
 
 @keyframes island-action-pop {
-  from {
+  0% {
     opacity: 0;
-    transform: scale(0.85);
+    transform: scale(0.65) translateY(4px);
   }
-  to {
+  100% {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
