@@ -16,8 +16,13 @@ import {
   MAX_NAMA_LENGTH,
   MAX_CATATAN_LENGTH,
   MAX_CATATAN_SISWA_LENGTH,
-  MAX_FILE_SIZE_BYTES
+  MAX_FILE_SIZE_BYTES,
+  ALLOWED_CONTENT_TYPES,
+  ALLOWED_EXTENSIONS,
+  hasValidFileSignature
 } from './api/_config.js';
+
+import { sanitizeFileName } from './api/submit.js';
 
 import {
   COOKIE_NAME,
@@ -68,15 +73,9 @@ const upload = multer({
   storage,
   limits: { fileSize: MAX_FILE_SIZE_BYTES },
   fileFilter: (req, file, cb) => {
-    const allowedMime = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    ];
-    const allowedExt = ['.pdf', '.doc', '.docx'];
-    const ext = path.extname(file.originalname).toLowerCase();
+    const ext = path.extname(file.originalname || '').toLowerCase();
 
-    if (allowedMime.includes(file.mimetype) || allowedExt.includes(ext)) {
+    if (ALLOWED_CONTENT_TYPES.includes(file.mimetype) && ALLOWED_EXTENSIONS.includes(ext)) {
       cb(null, true);
     } else {
       cb(new Error('Tipe file tidak didukung. Hanya PDF, DOC, atau DOCX yang diizinkan.'));
@@ -84,12 +83,17 @@ const upload = multer({
   }
 });
 
-// Helper menghapus file fisik di folder uploads
+// Helper menghapus file fisik di folder uploads dengan proteksi path traversal
 function deleteLocalFile(fileUrl) {
-  if (!fileUrl || typeof fileUrl !== 'string') return;
+  if (!fileUrl || typeof fileUrl !== 'string' || !fileUrl.startsWith('/uploads/')) return;
   try {
-    const cleanPath = fileUrl.replace(/^\/uploads\//, '');
-    const fullPath = path.join(uploadsDir, cleanPath);
+    const cleanPath = fileUrl.slice('/uploads/'.length);
+    const resolvedBase = path.resolve(uploadsDir);
+    const fullPath = path.resolve(uploadsDir, cleanPath);
+    if (!fullPath.startsWith(resolvedBase + path.sep)) {
+      console.warn(`[Security] Percobaan path traversal ditolak saat menghapus file: ${fileUrl}`);
+      return;
+    }
     if (fs.existsSync(fullPath)) {
       fs.unlinkSync(fullPath);
     }
@@ -235,13 +239,30 @@ app.post('/api/upload', (req, res) => {
       return res.status(400).json({ error: 'Tidak ada file yang diunggah' });
     }
 
+    // Validasi magic bytes berkas fisik yang baru diunggah
+    try {
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      const fd = fs.openSync(req.file.path, 'r');
+      const headerBuf = Buffer.alloc(8);
+      const bytesRead = fs.readSync(fd, headerBuf, 0, 8, 0);
+      fs.closeSync(fd);
+
+      if (!hasValidFileSignature(ext, headerBuf.subarray(0, bytesRead))) {
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(400).json({ error: 'Isi berkas tidak valid atau tidak sesuai dengan format PDF, DOC, atau DOCX.' });
+      }
+    } catch (sigErr) {
+      try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(400).json({ error: 'Gagal memverifikasi isi berkas yang diunggah.' });
+    }
+
     const fileUrl = `/uploads/${req.file.filename}`;
     res.status(200).json({
       ok: true,
       url: fileUrl,
       downloadUrl: fileUrl,
       pathname: req.file.filename,
-      fileNama: req.file.originalname,
+      fileNama: sanitizeFileName(req.file.originalname),
       fileTipe: req.file.mimetype
     });
   });
@@ -249,6 +270,10 @@ app.post('/api/upload', (req, res) => {
 
 // 3. POST /api/submit (Menyimpan data tugas ke MySQL)
 app.post('/api/submit', async (req, res) => {
+  if (!isDbConnected()) {
+    return res.status(503).json({ error: 'Database MySQL belum terhubung. Tugas tidak dapat disimpan saat ini.' });
+  }
+
   const { id: requestedId, nama, kelas, bab, fileUrl, fileNama, fileTipe, catatanSiswa } = req.body || {};
 
   // Validasi Nama
@@ -268,6 +293,11 @@ app.post('/api/submit', async (req, res) => {
     return res.status(400).json({ error: 'Pilihan bab tidak valid' });
   }
 
+  // Validasi Tipe File
+  if (!ALLOWED_CONTENT_TYPES.includes(fileTipe)) {
+    return res.status(400).json({ error: 'Tipe file tidak didukung. Hanya PDF, DOC, atau DOCX yang diizinkan.' });
+  }
+
   // Validasi Catatan Siswa
   let cleanCatatanSiswa = '';
   if (catatanSiswa !== undefined && catatanSiswa !== null) {
@@ -280,11 +310,28 @@ app.post('/api/submit', async (req, res) => {
     }
   }
 
-  // Validasi File
-  if (!fileUrl || typeof fileUrl !== 'string') {
+  // Validasi URL File (hanya /uploads/<namafile> lokal tanpa path traversal atau URL HTTPS Vercel Blob)
+  if (!fileUrl || typeof fileUrl !== 'string' || !fileUrl.trim()) {
     return res.status(400).json({ error: 'URL file tugas wajib ada' });
   }
 
+  const trimmedUrl = fileUrl.trim();
+  const isSafeLocalUpload = /^\/uploads\/[a-zA-Z0-9._\-]+$/.test(trimmedUrl) && !trimmedUrl.includes('..');
+  let isSafeBlobUrl = false;
+  if (!isSafeLocalUpload) {
+    try {
+      const parsedUrl = new URL(trimmedUrl);
+      isSafeBlobUrl = parsedUrl.protocol === 'https:' && parsedUrl.hostname.endsWith('.public.blob.vercel-storage.com');
+    } catch {
+      isSafeBlobUrl = false;
+    }
+  }
+
+  if (!isSafeLocalUpload && !isSafeBlobUrl) {
+    return res.status(400).json({ error: 'URL file tugas tidak valid atau berasal dari sumber yang tidak diizinkan' });
+  }
+
+  const safeFilename = sanitizeFileName(fileNama);
   const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const id = (requestedId && UUID_REGEX.test(requestedId)) ? requestedId : crypto.randomUUID();
   const kunciNama = cleanNama.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_\-]/g, '') || 'siswa';
@@ -293,36 +340,34 @@ app.post('/api/submit', async (req, res) => {
   let revisi = false;
 
   try {
-    if (isDbConnected()) {
-      const pool = getPool();
-      const [rows] = await pool.query(
-        'SELECT MAX(versi) AS maxVersi FROM tugas WHERE kelas = ? AND bab = ? AND kunci_nama = ?',
-        [kelas, bab, kunciNama]
-      );
-      const currentMax = rows[0]?.maxVersi || 0;
-      versi = currentMax + 1;
-      revisi = versi > 1;
+    const pool = getPool();
+    const [rows] = await pool.query(
+      'SELECT MAX(versi) AS maxVersi FROM tugas WHERE kelas = ? AND bab = ? AND kunci_nama = ?',
+      [kelas, bab, kunciNama]
+    );
+    const currentMax = rows[0]?.maxVersi || 0;
+    versi = currentMax + 1;
+    revisi = versi > 1;
 
-      await pool.query(
-        `INSERT INTO tugas (
-          id, nama, kelas, bab, kunci_nama, file_url, file_nama, file_tipe,
-          catatan_siswa, nilai, catatan, dikirim_pada, dinilai_pada, versi, revisi
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '', NOW(), NULL, ?, ?)`,
-        [
-          id,
-          cleanNama,
-          kelas,
-          bab,
-          kunciNama,
-          fileUrl,
-          fileNama || 'tugas.pdf',
-          fileTipe || 'application/pdf',
-          cleanCatatanSiswa,
-          versi,
-          revisi ? 1 : 0
-        ]
-      );
-    }
+    await pool.query(
+      `INSERT INTO tugas (
+        id, nama, kelas, bab, kunci_nama, file_url, file_nama, file_tipe,
+        catatan_siswa, nilai, catatan, dikirim_pada, dinilai_pada, versi, revisi
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '', NOW(), NULL, ?, ?)`,
+      [
+        id,
+        cleanNama,
+        kelas,
+        bab,
+        kunciNama,
+        trimmedUrl,
+        safeFilename,
+        fileTipe,
+        cleanCatatanSiswa,
+        versi,
+        revisi ? 1 : 0
+      ]
+    );
 
     return res.status(201).json({
       ok: true,
@@ -331,9 +376,9 @@ app.post('/api/submit', async (req, res) => {
         nama: cleanNama,
         kelas,
         bab,
-        fileUrl,
-        fileNama: fileNama || 'tugas.pdf',
-        fileTipe: fileTipe || 'application/pdf',
+        fileUrl: trimmedUrl,
+        fileNama: safeFilename,
+        fileTipe,
         catatanSiswa: cleanCatatanSiswa,
         dikirimPada: new Date().toISOString(),
         nilai: null,
@@ -445,13 +490,14 @@ app.post('/api/password', async (req, res) => {
   try {
     await savePassword(peran, passwordBaru);
 
-    // Simpan ke MySQL jika terhubung
+    // Simpan hash kata sandi ke MySQL jika terhubung (bukan plaintext)
     if (isDbConnected()) {
       const pool = getPool();
       const dbKey = peran === 'guru' ? 'password_guru' : 'password_pengawas';
+      const hashedPass = getPassword(peran);
       await pool.query(
         'INSERT INTO `pengaturan` (`kunci`, `nilai`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `nilai` = ?',
-        [dbKey, passwordBaru, passwordBaru]
+        [dbKey, hashedPass, hashedPass]
       ).catch(e => console.warn('[MySQL Warning] Gagal menyimpan kata sandi ke DB:', e.message));
     }
 
@@ -548,6 +594,10 @@ app.post('/api/reset', async (req, res) => {
 
   if (scope !== 'semua' && scope !== 'XI-1' && scope !== 'XI-2') {
     return res.status(400).json({ error: 'Pilihan cakupan kelas tidak valid.' });
+  }
+
+  if (!isDbConnected()) {
+    return res.status(503).json({ error: 'Database MySQL belum terhubung. Reset data tidak dapat dilakukan saat ini.' });
   }
 
   try {
@@ -680,38 +730,40 @@ app.post('/api/nilai', async (req, res) => {
     return res.status(403).json({ error: 'Akses ditolak. Hanya guru yang dapat memberikan nilai.' });
   }
 
+  if (!isDbConnected()) {
+    return res.status(503).json({ error: 'Database MySQL belum terhubung. Nilai tidak dapat disimpan saat ini.' });
+  }
+
+  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const { id, nilai, catatan } = req.body || {};
+  if (typeof id !== 'string' || !UUID_REGEX.test(id)) {
+    return res.status(400).json({ error: 'ID tugas tidak valid' });
+  }
+
   const numNilai = Number(nilai);
-  if (isNaN(numNilai) || numNilai < 0 || numNilai > 100) {
+  if (nilai === null || nilai === undefined || nilai === '' || isNaN(numNilai) || numNilai < 0 || numNilai > 100) {
     return res.status(400).json({ error: 'Nilai harus berupa angka antara 0 sampai 100' });
   }
 
   const cleanCatatan = catatan ? String(catatan).trim().slice(0, MAX_CATATAN_LENGTH) : '';
 
   try {
-    if (isDbConnected()) {
-      const pool = getPool();
-      await pool.query(
-        'UPDATE tugas SET nilai = ?, catatan = ?, dinilai_pada = NOW() WHERE id = ?',
-        [numNilai, cleanCatatan, id]
-      );
-      const [rows] = await pool.query('SELECT * FROM tugas WHERE id = ?', [id]);
-      if (!rows.length) return res.status(404).json({ error: 'Tugas tidak ditemukan' });
-      const r = rows[0];
-      return res.status(200).json({
-        ok: true,
-        tugas: {
-          id: r.id,
-          nilai: Number(r.nilai),
-          catatan: r.catatan,
-          dinilaiPada: r.dinilai_pada ? new Date(r.dinilai_pada).toISOString() : new Date().toISOString()
-        }
-      });
-    }
-
+    const pool = getPool();
+    await pool.query(
+      'UPDATE tugas SET nilai = ?, catatan = ?, dinilai_pada = NOW() WHERE id = ?',
+      [Math.round(numNilai * 100) / 100, cleanCatatan, id]
+    );
+    const [rows] = await pool.query('SELECT * FROM tugas WHERE id = ?', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Tugas tidak ditemukan' });
+    const r = rows[0];
     return res.status(200).json({
       ok: true,
-      tugas: { id, nilai: numNilai, catatan: cleanCatatan, dinilaiPada: new Date().toISOString() }
+      tugas: {
+        id: r.id,
+        nilai: Number(r.nilai),
+        catatan: r.catatan,
+        dinilaiPada: r.dinilai_pada ? new Date(r.dinilai_pada).toISOString() : new Date().toISOString()
+      }
     });
   } catch (err) {
     console.error('Error saat menyimpan nilai ke MySQL:', err);
@@ -727,44 +779,45 @@ app.post('/api/hapus', async (req, res) => {
     return res.status(403).json({ error: 'Akses ditolak. Hanya guru yang dapat menghapus tugas.' });
   }
 
+  if (!isDbConnected()) {
+    return res.status(503).json({ error: 'Database MySQL belum terhubung. Data tugas tidak dapat dihapus saat ini.' });
+  }
+
+  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const { id, hapusSiswa } = req.body || {};
-  if (!id || typeof id !== 'string') {
+  if (!id || typeof id !== 'string' || !UUID_REGEX.test(id)) {
     return res.status(400).json({ error: 'ID tugas tidak valid' });
   }
 
   try {
-    if (isDbConnected()) {
-      const pool = getPool();
-      const [rows] = await pool.query('SELECT * FROM tugas WHERE id = ?', [id]);
-      if (!rows.length) return res.status(404).json({ error: 'Rekaman tugas tidak ditemukan' });
-      const target = rows[0];
+    const pool = getPool();
+    const [rows] = await pool.query('SELECT * FROM tugas WHERE id = ?', [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Rekaman tugas tidak ditemukan' });
+    const target = rows[0];
 
-      if (hapusSiswa) {
-        // Hapus seluruh versi siswa ini
-        const [studentFiles] = await pool.query(
-          'SELECT file_url FROM tugas WHERE kelas = ? AND bab = ? AND kunci_nama = ?',
-          [target.kelas, target.bab, target.kunci_nama]
-        );
-        for (const f of studentFiles) {
-          deleteLocalFile(f.file_url);
-        }
-        await pool.query(
-          'DELETE FROM tugas WHERE kelas = ? AND bab = ? AND kunci_nama = ?',
-          [target.kelas, target.bab, target.kunci_nama]
-        );
-        return res.status(200).json({
-          ok: true,
-          message: `Seluruh data siswa "${target.nama}" berhasil dihapus`
-        });
-      } else {
-        // Hapus 1 versi saja
-        deleteLocalFile(target.file_url);
-        await pool.query('DELETE FROM tugas WHERE id = ?', [id]);
-        return res.status(200).json({ ok: true, message: 'Tugas berhasil dihapus' });
+    if (hapusSiswa) {
+      // Hapus seluruh versi siswa ini
+      const [studentFiles] = await pool.query(
+        'SELECT file_url FROM tugas WHERE kelas = ? AND bab = ? AND kunci_nama = ?',
+        [target.kelas, target.bab, target.kunci_nama]
+      );
+      for (const f of studentFiles) {
+        deleteLocalFile(f.file_url);
       }
+      await pool.query(
+        'DELETE FROM tugas WHERE kelas = ? AND bab = ? AND kunci_nama = ?',
+        [target.kelas, target.bab, target.kunci_nama]
+      );
+      return res.status(200).json({
+        ok: true,
+        message: `Seluruh data siswa "${target.nama}" berhasil dihapus`
+      });
+    } else {
+      // Hapus 1 versi saja
+      deleteLocalFile(target.file_url);
+      await pool.query('DELETE FROM tugas WHERE id = ?', [id]);
+      return res.status(200).json({ ok: true, message: 'Tugas berhasil dihapus' });
     }
-
-    return res.status(200).json({ ok: true, message: 'Tugas berhasil dihapus' });
   } catch (err) {
     console.error('Error saat menghapus tugas dari MySQL:', err);
     return res.status(500).json({ error: 'Gagal menghapus data tugas dari database' });

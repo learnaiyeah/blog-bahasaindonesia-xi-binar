@@ -46,11 +46,26 @@ export function getPassword(peran) {
 }
 
 /**
- * Menyimpan kata sandi baru untuk suatu peran ke file database/passwords.json
- * dan memperbarui cache memori serta environment variables.
+ * Menghasilkan hash kata sandi yang aman menggunakan scrypt + salt acak 16 byte.
+ * Format: scrypt$<saltHex>$<hashHex>
+ * @param {string} plainPassword
+ * @returns {string}
+ */
+export function hashPassword(plainPassword) {
+  if (typeof plainPassword !== 'string' || !plainPassword) {
+    throw new Error('Kata sandi tidak valid untuk di-hash.');
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derivedKey = crypto.scryptSync(plainPassword, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derivedKey}`;
+}
+
+/**
+ * Menyimpan kata sandi baru (dalam bentuk hash scrypt) ke file database/passwords.json
+ * dan memperbarui cache memori. Tidak mengunggah kata sandi ke storage Blob publik.
  * @param {'guru' | 'pengawas'} peran
  * @param {string} newPassword
- * @returns {boolean}
+ * @returns {Promise<boolean>}
  */
 export async function savePassword(peran, newPassword) {
   if (peran !== 'guru' && peran !== 'pengawas') {
@@ -65,14 +80,8 @@ export async function savePassword(peran, newPassword) {
     cachedPasswords = loadPasswordsFromFile();
   }
 
-  cachedPasswords[peran] = newPassword;
-
-  // Sinkronkan ke process.env
-  if (peran === 'guru') {
-    process.env.GURU_PASSWORD = newPassword;
-  } else {
-    process.env.PENGAWAS_PASSWORD = newPassword;
-  }
+  const storedValue = newPassword.startsWith('scrypt$') ? newPassword : hashPassword(newPassword);
+  cachedPasswords[peran] = storedValue;
 
   try {
     const dir = path.dirname(PASSWORDS_FILE);
@@ -84,61 +93,15 @@ export async function savePassword(peran, newPassword) {
     // Pada Vercel Serverless filesystem lokal read-only, abaikan error ini
   }
 
-  // Jika token Vercel Blob tersedia, simpan juga ke Vercel Blob
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    try {
-      const { put } = await import('@vercel/blob');
-      await put('pengaturan/passwords.json', JSON.stringify(cachedPasswords), {
-        access: 'public',
-        contentType: 'application/json',
-        allowOverwrite: true,
-        addRandomSuffix: false,
-        cacheControlMaxAge: 0
-      });
-    } catch (err) {
-      console.warn('[Blob Warning] Gagal menyimpan kata sandi ke Blob:', err.message);
-    }
-  }
-
   return true;
 }
 
 /**
- * Menyinkronkan kata sandi dari Vercel Blob jika token tersedia.
+ * Placeholder sinkronisasi untuk kompatibilitas pemanggil lama.
+ * Kata sandi tidak lagi disimpan/dibaca dari Vercel Blob publik demi keamanan kredensial.
  */
 export async function syncPasswordsFromBlob() {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return;
-  try {
-    const { list } = await import('@vercel/blob');
-    const res = await list({ prefix: 'pengaturan/passwords.json' });
-    const targetBlob = res.blobs?.find(b => b.pathname === 'pengaturan/passwords.json' || b.pathname.endsWith('passwords.json'));
-    if (targetBlob && targetBlob.url) {
-      const cacheBustUrl = `${targetBlob.url}?t=${Date.now()}_${Math.random()}`;
-      const resp = await fetch(cacheBustUrl, {
-        cache: 'no-store',
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          'Pragma': 'no-cache'
-        }
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && typeof data === 'object') {
-          if (!cachedPasswords) cachedPasswords = loadPasswordsFromFile();
-          if (data.guru) {
-            cachedPasswords.guru = data.guru;
-            process.env.GURU_PASSWORD = data.guru;
-          }
-          if (data.pengawas) {
-            cachedPasswords.pengawas = data.pengawas;
-            process.env.PENGAWAS_PASSWORD = data.pengawas;
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('[Blob Warning] Gagal membaca kata sandi dari Vercel Blob:', err.message);
-  }
+  return;
 }
 
 /**
@@ -243,7 +206,7 @@ export function getClientIp(req) {
 
 /**
  * Membandingkan kata sandi secara aman dari timing attack.
- * Menggunakan SHA-256 terlebih dahulu agar kedua buffer memiliki panjang sama persis (32 byte).
+ * Mendukung hash scrypt$salt$hash maupun plaintext (env var) dengan timingSafeEqual.
  * @param {string} inputPassword
  * @param {string} expectedPassword
  * @returns {boolean}
@@ -254,6 +217,24 @@ export function verifyPassword(inputPassword, expectedPassword) {
   }
   if (inputPassword.length === 0 || expectedPassword.length === 0) {
     return false;
+  }
+
+  if (expectedPassword.startsWith('scrypt$')) {
+    const parts = expectedPassword.split('$');
+    if (parts.length !== 3 || !parts[1] || !parts[2]) {
+      return false;
+    }
+    try {
+      const salt = parts[1];
+      const storedBuf = Buffer.from(parts[2], 'hex');
+      const derivedBuf = crypto.scryptSync(inputPassword, salt, 64);
+      if (storedBuf.length !== derivedBuf.length) {
+        return false;
+      }
+      return crypto.timingSafeEqual(derivedBuf, storedBuf);
+    } catch {
+      return false;
+    }
   }
 
   const hashA = crypto.createHash('sha256').update(inputPassword, 'utf8').digest();

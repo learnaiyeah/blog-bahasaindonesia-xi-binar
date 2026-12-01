@@ -1,6 +1,13 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
 import multer from 'multer';
 import { put } from '@vercel/blob';
-import { ALLOWED_CONTENT_TYPES, MAX_FILE_SIZE_BYTES } from './_config.js';
+import {
+  ALLOWED_CONTENT_TYPES,
+  ALLOWED_EXTENSIONS,
+  MAX_FILE_SIZE_BYTES,
+  hasValidFileSignature
+} from './_config.js';
 
 // Setup multer memory storage untuk Serverless Function Vercel
 const upload = multer({
@@ -9,7 +16,8 @@ const upload = multer({
     fileSize: MAX_FILE_SIZE_BYTES // 10 MB
   },
   fileFilter: (req, file, cb) => {
-    if (ALLOWED_CONTENT_TYPES.includes(file.mimetype)) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (ALLOWED_CONTENT_TYPES.includes(file.mimetype) && ALLOWED_EXTENSIONS.includes(ext)) {
       cb(null, true);
     } else {
       cb(new Error('Tipe file tidak didukung. Hanya PDF, DOC, atau DOCX yang diizinkan.'));
@@ -52,14 +60,19 @@ export default async function handler(req, res) {
     }
 
     const file = req.file;
-    const rawPathname = (req.body && req.body.pathname) ? String(req.body.pathname).trim() : '';
-
-    // 2. Tentukan target pathname di storage
-    let targetPath = rawPathname;
-    if (!targetPath || !targetPath.startsWith('file/')) {
-      const safeName = file.originalname.replace(/[^a-zA-Z0-9._\-]/g, '_');
-      targetPath = `file/${Date.now()}_${safeName}`;
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!hasValidFileSignature(ext, file.buffer)) {
+      return res.status(400).json({ error: 'Isi berkas tidak valid atau tidak sesuai dengan format PDF, DOC, atau DOCX.' });
     }
+
+    // 2. Bangun target pathname yang aman di storage (abaikan path traversal dari klien)
+    const baseName = path.basename(file.originalname || 'tugas', ext)
+      .replace(/[^a-zA-Z0-9_\-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40) || 'naskah';
+    const uniqueId = crypto.randomUUID();
+    const targetPath = `file/${uniqueId}/${baseName}${ext}`;
 
     // 3. Simpan ke Vercel Blob (atau fallback jika token tidak ada)
     if (process.env.BLOB_READ_WRITE_TOKEN) {
@@ -67,7 +80,7 @@ export default async function handler(req, res) {
         access: 'public',
         contentType: file.mimetype,
         addRandomSuffix: false,
-        allowOverwrite: true
+        allowOverwrite: false
       });
 
       return res.status(200).json({

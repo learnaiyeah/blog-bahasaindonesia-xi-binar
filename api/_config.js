@@ -227,3 +227,37 @@ export const ALLOWED_CONTENT_TYPES = [
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 ];
+
+export const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx'];
+
+/**
+ * Memeriksa magic bytes (signature biner) berkas agar sesuai dengan ekstensinya.
+ * Mencegah unggahan file HTML/SVG/skrip yang menyamar dengan MIME atau ekstensi palsu.
+ * @param {string} ext - Ekstensi huruf kecil (mis. '.pdf', '.doc', '.docx')
+ * @param {Buffer|Uint8Array} buffer - Minimal 8 byte pertama dari berkas
+ * @returns {boolean}
+ */
+export function hasValidFileSignature(ext, buffer) {
+  if (!buffer || buffer.length < 4) return false;
+  const b = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+
+  if (ext === '.pdf') {
+    // %PDF-
+    return b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2D;
+  }
+
+  if (ext === '.docx') {
+    // ZIP container: PK\x03\x04 or PK\x05\x06
+    return (b[0] === 0x50 && b[1] === 0x4B && ((b[2] === 0x03 && b[3] === 0x04) || (b[2] === 0x05 && b[3] === 0x06)));
+  }
+
+  if (ext === '.doc') {
+    // OLE2 Compound Document (D0 CF 11 E0 A1 B1 1A E1) atau RTF ({\rtf)
+    const isOle2 = b.length >= 8 && b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0 &&
+      b[4] === 0xA1 && b[5] === 0xB1 && b[6] === 0x1A && b[7] === 0xE1;
+    const isRtf = b.length >= 5 && b[0] === 0x7B && b[1] === 0x5C && b[2] === 0x72 && b[3] === 0x74 && b[4] === 0x66;
+    return isOle2 || isRtf;
+  }
+
+  return false;
+}

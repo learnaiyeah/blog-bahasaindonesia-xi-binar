@@ -25,7 +25,7 @@ for (const file of filesToCheck) {
     /innerHTML\s*=\s*.*nama/i,
     /innerHTML\s*=\s*.*catatan/i,
     /innerHTML\s*=\s*.*file/i,
-    /innerHTML\s*=\s*`.*?\$\{.*?nama.*?\}.*?`/i
+    /innerHTML\s*=\s*`[\s\S]*?\$\{[\s\S]*?(nama|catatan|file)/i
   ];
 
   for (const pattern of dangerousPatterns) {

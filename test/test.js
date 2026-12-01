@@ -14,7 +14,7 @@ import {
   savePassword,
   resetPasswordStore
 } from '../api/_auth.js';
-import { KELAS, BAB, getDaftarBabDetail, saveDaftarBab, MAX_NAMA_LENGTH, MAX_CATATAN_LENGTH, MAX_CATATAN_SISWA_LENGTH } from '../api/_config.js';
+import { KELAS, BAB, getDaftarBabDetail, saveDaftarBab, MAX_NAMA_LENGTH, MAX_CATATAN_LENGTH, MAX_CATATAN_SISWA_LENGTH, hasValidFileSignature } from '../api/_config.js';
 import { sanitizeFileName } from '../api/submit.js';
 import { normalizeKey } from '../api/tugas.js';
 import { cekStatusDeadline, hitungSisaWaktuDeadline } from '../public/app.js';
@@ -149,15 +149,25 @@ assert.strictEqual(updatedDetail[0].judul, 'Bab 1: Pendahuluan');
 assert.strictEqual(updatedDetail[1].deadlineAktif, true);
 await saveDaftarBab(['Bab 1', 'Bab 2']);
 
-// 9. Uji getPassword dan savePassword
-console.log('9. Menguji pengambilan dan penyimpanan kata sandi...');
+// 9. Uji getPassword dan savePassword (hash scrypt)
+console.log('9. Menguji pengambilan dan penyimpanan kata sandi (scrypt hash)...');
 assert.strictEqual(getPassword('guru'), 'guruPassword123');
 assert.strictEqual(getPassword('pengawas'), 'pengawasPassword456');
 assert.strictEqual(getPassword('siswa'), null);
 
 await savePassword('guru', 'guruNewPassword789');
-assert.strictEqual(getPassword('guru'), 'guruNewPassword789');
-assert.strictEqual(process.env.GURU_PASSWORD, 'guruNewPassword789');
+const storedGuruHash = getPassword('guru');
+assert.ok(storedGuruHash.startsWith('scrypt$'), 'Kata sandi tersimpan harus berupa hash scrypt, bukan plaintext');
+assert.strictEqual(verifyPassword('guruNewPassword789', storedGuruHash), true, 'Kata sandi baru harus lolos verifikasi scrypt');
+assert.strictEqual(verifyPassword('salah', storedGuruHash), false, 'Kata sandi salah harus ditolak verifikasi scrypt');
+
+// 10. Uji validasi magic bytes file upload
+console.log('10. Menguji validasi magic bytes (PDF, DOCX, DOC, dan tolak HTML palsu)...');
+assert.strictEqual(hasValidFileSignature('.pdf', Buffer.from('%PDF-1.7\n')), true);
+assert.strictEqual(hasValidFileSignature('.docx', Buffer.from([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00])), true);
+assert.strictEqual(hasValidFileSignature('.doc', Buffer.from([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])), true);
+assert.strictEqual(hasValidFileSignature('.pdf', Buffer.from('<html><script>alert(1)</script></html>')), false, 'File HTML menyamar PDF harus ditolak');
+assert.strictEqual(hasValidFileSignature('.docx', Buffer.from('<svg onload=alert(1)>')), false, 'File SVG menyamar DOCX harus ditolak');
 
 // Kembalikan ke semula dan bersihkan store
 resetPasswordStore();

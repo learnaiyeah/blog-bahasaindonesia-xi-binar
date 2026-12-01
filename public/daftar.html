@@ -1206,8 +1206,9 @@
         actionsDiv.appendChild(btnView);
 
         // Tombol Unduh Versi Tertentu
+        const safeVerUrl = getSafeFileUrl(ver.fileUrl);
         const btnDl = document.createElement('a');
-        btnDl.href = ver.fileUrl;
+        btnDl.href = safeVerUrl;
         btnDl.download = ver.fileNama || 'naskah_kti';
         btnDl.className = 'btn btn-secondary';
         btnDl.style.minHeight = '30px';
@@ -1239,8 +1240,55 @@
       loadVersionDetails(allVersions[0]);
     }
 
+    function getSafeFileUrl(rawUrl) {
+      if (typeof rawUrl !== 'string') return '#';
+      const trimmed = rawUrl.trim();
+      if (trimmed.startsWith('/uploads/') && !trimmed.includes('..')) {
+        return trimmed;
+      }
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.href;
+        }
+      } catch {}
+      return '#';
+    }
+
+    function renderDocFallbackCard(container, titleText, descText, btnText, safeUrl, fileNama) {
+      container.innerHTML = '';
+      const card = document.createElement('div');
+      card.style.cssText = 'background: #ffffff; padding: 2rem; border-radius: 8px; border: 1px solid #e2e8f0; max-width: 440px; margin: 2rem auto; text-align: center;';
+
+      const icon = document.createElement('div');
+      icon.style.cssText = 'font-size: 2.25rem; margin-bottom: 0.5rem;';
+      icon.textContent = '📄';
+
+      const heading = document.createElement('h3');
+      heading.style.cssText = 'margin: 0 0 0.5rem 0; color: #1e293b; font-size: 1.05rem;';
+      heading.textContent = titleText;
+
+      const desc = document.createElement('p');
+      desc.style.cssText = 'font-size: 0.85rem; line-height: 1.5; margin: 0 0 1.25rem 0; color: #64748b;';
+      desc.textContent = descText;
+
+      const link = document.createElement('a');
+      link.href = safeUrl;
+      link.download = fileNama || 'naskah_kti';
+      link.className = 'btn btn-primary';
+      link.style.fontSize = '0.875rem';
+      link.textContent = btnText;
+
+      card.appendChild(icon);
+      card.appendChild(heading);
+      card.appendChild(desc);
+      card.appendChild(link);
+      container.appendChild(card);
+    }
+
     function loadVersionDetails(ver) {
       activeVersion = ver;
+      const safeUrl = getSafeFileUrl(ver.fileUrl);
 
       // Header modal (Gunakan textContent untuk keamanan XSS)
       modalTitle.textContent = ver.nama;
@@ -1259,11 +1307,11 @@
       previewFilename.title = ver.fileNama;
 
       // Hubungkan tombol Unduh Berkas
-      btnDownloadFile.href = ver.fileUrl;
+      btnDownloadFile.href = safeUrl;
       btnDownloadFile.download = ver.fileNama || 'naskah_kti';
 
       // Tautan buka di tab baru sebagai cadangan
-      btnOpenTab.href = ver.fileUrl;
+      btnOpenTab.href = safeUrl;
 
       // Pratinjau Dokumen
       const isDocx = ver.fileNama && ver.fileNama.toLowerCase().endsWith('.docx');
@@ -1275,12 +1323,13 @@
         docxContainer.style.display = 'block';
         docxContainer.innerHTML = '<div style="padding: 2.5rem; text-align: center; color: var(--text-muted);"><p style="font-size: 0.875rem;">Merender dokumen Word (.docx) langsung di peramban...</p></div>';
 
-        fetch(ver.fileUrl)
+        fetch(safeUrl)
           .then(res => {
             if (!res.ok) throw new Error('Gagal memuat berkas naskah');
             return res.arrayBuffer();
           })
           .then(buf => {
+            if (activeVersion !== ver) return;
             docxContainer.innerHTML = '';
             return window.docx.renderAsync(buf, docxContainer, undefined, {
               className: 'docx-rendered',
@@ -1289,42 +1338,35 @@
               ignoreHeight: false
             });
           })
-          .catch(err => {
-            docxContainer.innerHTML = `
-              <div style="background: #ffffff; padding: 2rem; border-radius: 8px; border: 1px solid #e2e8f0; max-width: 440px; margin: 2rem auto; text-align: center;">
-                <div style="font-size: 2.25rem; margin-bottom: 0.5rem;">📄</div>
-                <h3 style="margin: 0 0 0.5rem 0; color: #1e293b; font-size: 1.05rem;">Dokumen Word (${ver.fileNama})</h3>
-                <p style="font-size: 0.85rem; line-height: 1.5; margin: 0 0 1.25rem 0; color: #64748b;">
-                  Pratinjau otomatis memerlukan unduhan. Anda dapat mengunduh dan membukanya di Microsoft Word:
-                </p>
-                <a href="${ver.fileUrl}" download="${ver.fileNama}" class="btn btn-primary" style="font-size: 0.875rem;">
-                  Unduh Naskah Word
-                </a>
-              </div>
-            `;
+          .catch(() => {
+            if (activeVersion !== ver) return;
+            renderDocFallbackCard(
+              docxContainer,
+              `Dokumen Word (${ver.fileNama || 'naskah.docx'})`,
+              'Pratinjau otomatis memerlukan unduhan. Anda dapat mengunduh dan membukanya di Microsoft Word:',
+              'Unduh Naskah Word',
+              safeUrl,
+              ver.fileNama
+            );
           });
       } else if (isLegacyDoc) {
         // Format .doc lama
         previewFrame.style.display = 'none';
         docxContainer.style.display = 'block';
-        docxContainer.innerHTML = `
-          <div style="background: #ffffff; padding: 2rem; border-radius: 8px; border: 1px solid #e2e8f0; max-width: 440px; margin: 2rem auto; text-align: center;">
-            <div style="font-size: 2.25rem; margin-bottom: 0.5rem;">📄</div>
-            <h3 style="margin: 0 0 0.5rem 0; color: #1e293b; font-size: 1.05rem;">Format Word 97-2003 (.doc)</h3>
-            <p style="font-size: 0.85rem; line-height: 1.5; margin: 0 0 1.25rem 0; color: #64748b;">
-              Format biner .doc lama tidak mendukung pratinjau browser langsung. Silakan klik tombol di bawah untuk mengunduh:
-            </p>
-            <a href="${ver.fileUrl}" download="${ver.fileNama}" class="btn btn-primary" style="font-size: 0.875rem;">
-              Unduh Berkas .doc
-            </a>
-          </div>
-        `;
+        renderDocFallbackCard(
+          docxContainer,
+          'Format Word 97-2003 (.doc)',
+          'Format biner .doc lama tidak mendukung pratinjau browser langsung. Silakan klik tombol di bawah untuk mengunduh:',
+          'Unduh Berkas .doc',
+          safeUrl,
+          ver.fileNama
+        );
       } else {
         // PDF & format lainnya via iframe bawaan browser
         docxContainer.style.display = 'none';
         previewFrame.style.display = 'block';
         previewFrame.removeAttribute('srcdoc');
-        previewFrame.src = ver.fileUrl;
+        previewFrame.src = safeUrl;
       }
 
       // Tampilkan Catatan Siswa (dengan textContent)

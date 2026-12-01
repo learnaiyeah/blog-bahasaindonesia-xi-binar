@@ -6,4 +6,5 @@ node_modules
 *.log
 uploads/*
 !uploads/.gitkeep
+database/passwords.json
 tugas-app/
