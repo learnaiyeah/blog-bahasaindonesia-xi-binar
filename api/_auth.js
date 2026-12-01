@@ -192,16 +192,23 @@ export function resetLoginRateLimit(ip) {
 }
 
 /**
- * Mengambil IP klien dari header permintaan.
+ * Mengambil IP klien secara aman.
+ * Header X-Forwarded-For / X-Real-IP hanya dipercaya jika berjalan di belakang proxy tepercaya (Vercel atau TRUST_PROXY=1).
  * @param {import('http').IncomingMessage} req
  * @returns {string}
  */
 export function getClientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
+  const trustProxy = Boolean(process.env.VERCEL) || process.env.TRUST_PROXY === '1';
+  if (trustProxy) {
+    const forwarded = req.headers?.['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.length > 0) {
+      return forwarded.split(',')[0].trim();
+    }
+    if (req.headers?.['x-real-ip']) {
+      return String(req.headers['x-real-ip']).trim();
+    }
   }
-  return req.headers['x-real-ip'] || req.socket?.remoteAddress || '127.0.0.1';
+  return req.socket?.remoteAddress || '127.0.0.1';
 }
 
 /**
@@ -244,6 +251,17 @@ export function verifyPassword(inputPassword, expectedPassword) {
 }
 
 /**
+ * Menghasilkan sidik jari pendek dari kata sandi aktif peran tertentu untuk revokasi sesi otomatis
+ * apabila kata sandi diubah.
+ * @param {'guru' | 'pengawas'} peran
+ * @returns {string}
+ */
+function getPasswordFingerprint(peran) {
+  const currentPass = getPassword(peran) || '';
+  return crypto.createHash('sha256').update(currentPass, 'utf8').digest('hex').slice(0, 12);
+}
+
+/**
  * Membuat token sesi yang ditandatangani HMAC-SHA256.
  * Format token: base64url(payload).base64url(signature)
  * @param {'guru' | 'pengawas'} peran
@@ -256,7 +274,8 @@ export function createSessionToken(peran) {
   }
 
   const exp = Date.now() + SESSION_DURATION_SECONDS * 1000;
-  const payload = JSON.stringify({ peran, exp });
+  const pv = getPasswordFingerprint(peran);
+  const payload = JSON.stringify({ peran, exp, pv });
   const payloadB64 = Buffer.from(payload, 'utf8').toString('base64url');
   const signature = crypto.createHmac('sha256', secret).update(payloadB64).digest('base64url');
 
@@ -265,8 +284,9 @@ export function createSessionToken(peran) {
 
 /**
  * Memverifikasi token sesi dan mengembalikan data sesi jika valid.
+ * Juga memverifikasi bahwa kata sandi peran belum diubah sejak token diterbitkan.
  * @param {string} token
- * @returns {{ peran: 'guru' | 'pengawas', exp: number } | null}
+ * @returns {{ peran: 'guru' | 'pengawas', exp: number, pv?: string } | null}
  */
 export function verifySessionToken(token) {
   const secret = process.env.SESSION_SECRET;
@@ -303,6 +323,15 @@ export function verifySessionToken(token) {
 
     if (Date.now() > data.exp) {
       return null;
+    }
+
+    if (data.pv) {
+      const currentPv = getPasswordFingerprint(data.peran);
+      const pvBuf = Buffer.from(String(data.pv));
+      const curBuf = Buffer.from(currentPv);
+      if (pvBuf.length !== curBuf.length || !crypto.timingSafeEqual(pvBuf, curBuf)) {
+        return null;
+      }
     }
 
     return data;
@@ -350,18 +379,38 @@ export function getSession(req) {
 }
 
 /**
+ * Mendeteksi apakah permintaan berjalan di atas HTTPS (atau produksi Vercel).
+ * @param {import('http').IncomingMessage} [req]
+ * @returns {boolean}
+ */
+export function isHttpsRequest(req) {
+  if (!req) return true;
+  if (Boolean(process.env.VERCEL)) return true;
+  const proto = req.headers?.['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.length > 0) {
+    return proto.split(',')[0].trim().toLowerCase() === 'https';
+  }
+  return Boolean(req.socket?.encrypted || req.secure);
+}
+
+/**
  * Menghasilkan header Set-Cookie untuk login sesi baru.
+ * Atribut Secure dipasang otomatis jika koneksi HTTPS agar login di HTTP LAN sekolah tetap berfungsi.
  * @param {string} token
+ * @param {import('http').IncomingMessage} [req]
  * @returns {string}
  */
-export function buildSessionCookie(token) {
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}`;
+export function buildSessionCookie(token, req) {
+  const secureFlag = isHttpsRequest(req) ? ' Secure;' : '';
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly;${secureFlag} SameSite=Strict; Max-Age=${SESSION_DURATION_SECONDS}`;
 }
 
 /**
  * Menghasilkan header Set-Cookie untuk menghapus sesi (logout).
+ * @param {import('http').IncomingMessage} [req]
  * @returns {string}
  */
-export function buildLogoutCookie() {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+export function buildLogoutCookie(req) {
+  const secureFlag = isHttpsRequest(req) ? ' Secure;' : '';
+  return `${COOKIE_NAME}=; Path=/; HttpOnly;${secureFlag} SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }

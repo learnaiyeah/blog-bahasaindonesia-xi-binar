@@ -14,7 +14,7 @@ import {
 export default async function handler(req, res) {
   // Mendukung logout jika menerima GET atau query action=logout
   if (req.query?.action === 'logout' || req.body?.action === 'logout') {
-    res.setHeader('Set-Cookie', buildLogoutCookie());
+    res.setHeader('Set-Cookie', buildLogoutCookie(req));
     return res.status(200).json({ ok: true });
   }
 
@@ -70,7 +70,7 @@ export default async function handler(req, res) {
 
   try {
     const token = createSessionToken(peran);
-    const cookieHeader = buildSessionCookie(token);
+    const cookieHeader = buildSessionCookie(token, req);
 
     res.setHeader('Set-Cookie', cookieHeader);
     return res.status(200).json({

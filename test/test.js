@@ -81,8 +81,14 @@ assert.strictEqual(checkLoginRateLimit(testIp).allowed, true, 'Setelah reset, IP
 console.log('4. Menguji parser dan builder cookie...');
 const cookieStr = buildSessionCookie(guruToken);
 assert.ok(cookieStr.includes('HttpOnly'), 'Cookie harus HttpOnly');
-assert.ok(cookieStr.includes('Secure'), 'Cookie harus Secure');
+assert.ok(cookieStr.includes('Secure'), 'Cookie default harus Secure');
 assert.ok(cookieStr.includes('SameSite=Strict'), 'Cookie harus SameSite=Strict');
+
+const httpLanCookie = buildSessionCookie(guruToken, { headers: {}, socket: { encrypted: false } });
+assert.ok(!httpLanCookie.includes('Secure'), 'Cookie pada HTTP LAN lokal tidak boleh memaksa Secure');
+
+const httpsProxyCookie = buildSessionCookie(guruToken, { headers: { 'x-forwarded-proto': 'https' } });
+assert.ok(httpsProxyCookie.includes('Secure'), 'Cookie pada HTTPS proxy harus Secure');
 
 const reqMock = { headers: { cookie: `session=${encodeURIComponent(guruToken)}; other=123` } };
 const parsed = parseCookies(reqMock);
@@ -155,11 +161,15 @@ assert.strictEqual(getPassword('guru'), 'guruPassword123');
 assert.strictEqual(getPassword('pengawas'), 'pengawasPassword456');
 assert.strictEqual(getPassword('siswa'), null);
 
+const oldGuruTokenBeforeChange = createSessionToken('guru');
+assert.ok(verifySessionToken(oldGuruTokenBeforeChange), 'Token sebelum ganti sandi harus valid');
+
 await savePassword('guru', 'guruNewPassword789');
 const storedGuruHash = getPassword('guru');
 assert.ok(storedGuruHash.startsWith('scrypt$'), 'Kata sandi tersimpan harus berupa hash scrypt, bukan plaintext');
 assert.strictEqual(verifyPassword('guruNewPassword789', storedGuruHash), true, 'Kata sandi baru harus lolos verifikasi scrypt');
 assert.strictEqual(verifyPassword('salah', storedGuruHash), false, 'Kata sandi salah harus ditolak verifikasi scrypt');
+assert.strictEqual(verifySessionToken(oldGuruTokenBeforeChange), null, 'Token sesi lama harus otomatis dicabut setelah kata sandi berubah');
 
 // 10. Uji validasi magic bytes file upload
 console.log('10. Menguji validasi magic bytes (PDF, DOCX, DOC, dan tolak HTML palsu)...');

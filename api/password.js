@@ -1,4 +1,16 @@
-import { getSession, getPassword, savePassword, verifyPassword, syncPasswordsFromBlob } from './_auth.js';
+import {
+  getSession,
+  getPassword,
+  savePassword,
+  verifyPassword,
+  syncPasswordsFromBlob,
+  getClientIp,
+  checkLoginRateLimit,
+  recordLoginFailure,
+  resetLoginRateLimit,
+  createSessionToken,
+  buildSessionCookie
+} from './_auth.js';
 
 /**
  * Endpoint Ubah Kata Sandi (Guru dan Pengawas)
@@ -59,16 +71,26 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Kata sandi baru tidak boleh sama dengan kata sandi lama.' });
   }
 
-  // 4. Verifikasi Kata Sandi Lama (sinkronkan dari Blob jika ada)
+  // 4. Verifikasi Kata Sandi Lama dengan rate limiting
+  const clientIp = getClientIp(req);
+  const rateLimitStatus = checkLoginRateLimit(clientIp);
+  if (!rateLimitStatus.allowed) {
+    return res.status(429).json({ error: rateLimitStatus.message });
+  }
+
   await syncPasswordsFromBlob();
   const currentPassword = getPassword(peran);
   if (!verifyPassword(passwordLama, currentPassword)) {
+    await recordLoginFailure(clientIp);
     return res.status(400).json({ error: 'Kata sandi saat ini (lama) tidak sesuai.' });
   }
+  resetLoginRateLimit(clientIp);
 
-  // 5. Simpan Kata Sandi Baru
+  // 5. Simpan Kata Sandi Baru & terbitkan ulang cookie sesi agar pengguna tetap masuk
   try {
     await savePassword(peran, passwordBaru);
+    const newToken = createSessionToken(peran);
+    res.setHeader('Set-Cookie', buildSessionCookie(newToken, req));
     const labelPeran = peran === 'guru' ? 'Guru' : 'Pengawas';
     return res.status(200).json({
       success: true,

@@ -1,4 +1,13 @@
-import { getSession, getPassword, verifyPassword, syncPasswordsFromBlob } from './_auth.js';
+import {
+  getSession,
+  getPassword,
+  verifyPassword,
+  syncPasswordsFromBlob,
+  getClientIp,
+  checkLoginRateLimit,
+  recordLoginFailure,
+  resetLoginRateLimit
+} from './_auth.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -31,16 +40,24 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Ketik kata RESET dengan huruf besar untuk mengonfirmasi penghapusan data.' });
   }
 
-  // 3. Verifikasi Kata Sandi Guru
+  // 3. Verifikasi Kata Sandi Guru dengan rate limiting
   if (!password || typeof password !== 'string') {
     return res.status(400).json({ error: 'Kata sandi guru wajib diisi untuk verifikasi keamanan.' });
+  }
+
+  const clientIp = getClientIp(req);
+  const rateLimitStatus = checkLoginRateLimit(clientIp);
+  if (!rateLimitStatus.allowed) {
+    return res.status(429).json({ error: rateLimitStatus.message });
   }
 
   await syncPasswordsFromBlob();
   const currentGuruPassword = getPassword('guru');
   if (!verifyPassword(password, currentGuruPassword)) {
+    await recordLoginFailure(clientIp);
     return res.status(400).json({ error: 'Kata sandi guru tidak sesuai.' });
   }
+  resetLoginRateLimit(clientIp);
 
   // 4. Validasi Scope
   if (scope !== 'semua' && scope !== 'XI-1' && scope !== 'XI-2') {

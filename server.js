@@ -102,8 +102,34 @@ function deleteLocalFile(fileUrl) {
   }
 }
 
-// Middleware dasar
-app.use(cors());
+// Middleware keamanan & pembatasan CORS
+const allowedOrigins = (process.env.ALLOWED_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Izinkan same-origin / non-browser requests atau origin yang secara eksplisit diizinkan
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
+  credentials: true
+}));
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.public.blob.vercel-storage.com; frame-src 'self' https://*.public.blob.vercel-storage.com https://view.officeapps.live.com; frame-ancestors 'self';"
+  );
+  next();
+});
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -417,19 +443,19 @@ app.post('/api/login', async (req, res) => {
 
   resetLoginRateLimit(ip);
   const token = createSessionToken(peran);
-  res.setHeader('Set-Cookie', buildSessionCookie(token));
+  res.setHeader('Set-Cookie', buildSessionCookie(token, req));
   return res.status(200).json({ ok: true, peran, redirect: '/daftar' });
 });
 
 // 5. POST /api/logout
 app.post('/api/logout', (req, res) => {
-  res.setHeader('Set-Cookie', buildLogoutCookie());
+  res.setHeader('Set-Cookie', buildLogoutCookie(req));
   return res.status(200).json({ ok: true });
 });
 
 app.all('/api/login', (req, res, next) => {
   if (req.query?.action === 'logout' || req.body?.action === 'logout') {
-    res.setHeader('Set-Cookie', buildLogoutCookie());
+    res.setHeader('Set-Cookie', buildLogoutCookie(req));
     return res.status(200).json({ ok: true });
   }
   next();
@@ -482,13 +508,23 @@ app.post('/api/password', async (req, res) => {
     return res.status(400).json({ error: 'Kata sandi baru tidak boleh sama dengan kata sandi lama.' });
   }
 
+  const ip = getClientIp(req);
+  const limitCheck = checkLoginRateLimit(ip);
+  if (!limitCheck.allowed) {
+    return res.status(429).json({ error: limitCheck.message });
+  }
+
   const currentPassword = getPassword(peran);
   if (!verifyPassword(passwordLama, currentPassword)) {
+    await recordLoginFailure(ip);
     return res.status(400).json({ error: 'Kata sandi saat ini (lama) tidak sesuai.' });
   }
+  resetLoginRateLimit(ip);
 
   try {
     await savePassword(peran, passwordBaru);
+    const newToken = createSessionToken(peran);
+    res.setHeader('Set-Cookie', buildSessionCookie(newToken, req));
 
     // Simpan hash kata sandi ke MySQL jika terhubung (bukan plaintext)
     if (isDbConnected()) {
@@ -588,9 +624,17 @@ app.post('/api/reset', async (req, res) => {
     return res.status(400).json({ error: 'Kata sandi guru wajib diisi untuk verifikasi keamanan.' });
   }
 
+  const ip = getClientIp(req);
+  const limitCheck = checkLoginRateLimit(ip);
+  if (!limitCheck.allowed) {
+    return res.status(429).json({ error: limitCheck.message });
+  }
+
   if (!verifyPassword(password, getPassword('guru'))) {
+    await recordLoginFailure(ip);
     return res.status(400).json({ error: 'Kata sandi guru tidak sesuai.' });
   }
+  resetLoginRateLimit(ip);
 
   if (scope !== 'semua' && scope !== 'XI-1' && scope !== 'XI-2') {
     return res.status(400).json({ error: 'Pilihan cakupan kelas tidak valid.' });
