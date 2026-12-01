@@ -392,7 +392,8 @@
       }
 
       const validExts = ['.pdf', '.doc', '.docx'];
-      const fileExt = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+      const dotIdx = file.name.lastIndexOf('.');
+      const fileExt = dotIdx !== -1 ? file.name.substring(dotIdx).toLowerCase() : '';
       if (!validExts.includes(fileExt)) {
         showError('Format berkas harus berupa dokumen PDF, DOC, atau DOCX.');
         inputFile.value = '';
@@ -456,8 +457,9 @@
       try {
         const submissionId = crypto.randomUUID();
 
-        const cleanExt = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
-        const baseName = file.name.substring(0, file.name.lastIndexOf('.'))
+        const dotIdx = file.name.lastIndexOf('.');
+        const cleanExt = dotIdx !== -1 ? file.name.substring(dotIdx).toLowerCase() : '.pdf';
+        const baseName = (dotIdx !== -1 ? file.name.substring(0, dotIdx) : file.name)
           .replace(/[^a-zA-Z0-9_\-]/g, '_')
           .slice(0, 40) || 'naskah_kti';
         const safeFileName = `${baseName}${cleanExt}`;

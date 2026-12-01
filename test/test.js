@@ -118,6 +118,11 @@ console.log('7. Menguji fungsi normalisasi pengelompokan tugas...');
 const key1 = normalizeKey('Budi Santoso', 'X-1', 'Bab 1');
 const key2 = normalizeKey('  budi   santoso  ', 'x-1', 'bab 1');
 assert.strictEqual(key1, key2, 'Variasi spasi dan huruf besar/kecil harus dinormalkan ke grup yang sama');
+assert.strictEqual(
+  normalizeKey('M. Rizky', 'XI-1', 'Bab 1'),
+  normalizeKey('M Rizky', 'XI-1', 'Bab 1'),
+  'Normalisasi tanda baca harus konsisten dengan kunciNama folder'
+);
 
 // 8. Uji Fitur Deadline dan Status Keterlambatan
 console.log('8. Menguji fitur deadline dan kalkulasi keterlambatan...');
@@ -140,6 +145,10 @@ assert.strictEqual(statusLate.adaDeadline, true);
 assert.strictEqual(statusLate.lewatDeadline, true);
 assert.ok(statusLate.selisihText.includes('Terlambat'), 'Teks harus memuat keterangan Terlambat');
 assert.ok(statusLate.selisihText.includes('jam'), 'Teks harus memuat selisih jam keterlambatan');
+
+// c2. Deadline format datetime-local (tanpa offset) harus diperlakukan sebagai WIB (+07:00)
+const statusWibLate = cekStatusDeadline('2026-12-01T17:00:00.000Z', '2026-12-01T23:59', true);
+assert.strictEqual(statusWibLate.lewatDeadline, true, '23:59 WIB = 16:59 UTC, sehingga 17:00 UTC harus terlambat 1 menit');
 
 // d. Konfigurasi Bab Detail dengan Deadline
 const initialDetail = getDaftarBabDetail();

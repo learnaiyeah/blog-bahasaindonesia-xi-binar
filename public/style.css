@@ -1486,7 +1486,7 @@ table.data-table tbody tr.selected {
   background-color: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(16px) saturate(180%);
   -webkit-backdrop-filter: blur(16px) saturate(180%);
-  z-index: 100;
+  z-index: 1000;
   display: none;
   align-items: center;
   justify-content: center;
@@ -1738,6 +1738,19 @@ table.data-table tbody tr.selected {
     border-bottom-right-radius: 0;
     border-top-left-radius: var(--radius-lg);
     border-top-right-radius: var(--radius-lg);
+  }
+  #modal-ubah-password,
+  #modal-reset-data {
+    padding: 1rem;
+  }
+  #modal-ubah-password .modal-content,
+  #modal-reset-data .modal-content {
+    width: 100%;
+    max-width: 480px;
+    height: auto;
+    max-height: 90dvh;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.75);
   }
 }
 

@@ -189,6 +189,15 @@
         <span class="text-muted">Sudah Dinilai:</span>
         <strong id="stat-sudah" style="color: var(--success-accent);">0</strong>
       </div>
+      <button type="button" id="btn-export-csv" class="btn btn-secondary" style="margin-left: auto; min-height: 36px; padding: 0.35rem 0.85rem; font-size: 0.8125rem; display: inline-flex; align-items: center; gap: 0.4rem;" title="Unduh rekap nilai dalam format CSV (Excel)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="8" y1="13" x2="16" y2="13"></line>
+          <line x1="8" y1="17" x2="16" y2="17"></line>
+        </svg>
+        <span>Ekspor Rekap CSV</span>
+      </button>
     </div>
 
     <!-- Filter & Pencarian -->
@@ -489,7 +498,7 @@
   </div>
 
   <script type="module">
-    import { formatTanggal, formatWaktuRelatif, createSafeElement, cekStatusDeadline } from '/app.js';
+    import { formatTanggal, formatWaktuRelatif, createSafeElement, cekStatusDeadline, exportToCSV } from '/app.js';
 
     // State aplikasi
     let currentRole = null;
@@ -593,9 +602,17 @@
       tabBtnGrading.addEventListener('click', () => switchModalTab('grading'));
     }
 
-    // Transisi Buka & Tutup Modal Gaya iOS / Apple App Launch Fluid Spring
+    // Transisi Buka & Tutup Modal Gaya iOS / Apple App Launch Fluid Spring + A11y Focus Management
+    let lastModalTriggerEl = null;
+
+    function getActiveOpenModal() {
+      const modals = [modalResetData, modalUbahPassword, modalKelolaBab, previewModal];
+      return modals.find(m => m && m.style.display === 'flex') || null;
+    }
+
     function openModalWithIosTransition(modalEl, triggerBtn) {
       if (!modalEl) return;
+      lastModalTriggerEl = triggerBtn || document.activeElement;
       const modalContent = modalEl.querySelector('.modal-content');
       modalEl.classList.remove('modal-backdrop-closing');
       modalEl.style.display = 'flex';
@@ -617,6 +634,16 @@
 
         void modalContent.offsetWidth; // Force reflow
         modalContent.classList.add('animate-ios-open');
+
+        // Pindahkan fokus ke elemen interaktif pertama di dalam modal untuk aksesibilitas
+        setTimeout(() => {
+          if (modalEl.style.display === 'flex') {
+            const focusable = modalContent.querySelector('input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)');
+            if (focusable && document.activeElement && !modalContent.contains(document.activeElement)) {
+              focusable.focus();
+            }
+          }
+        }, 60);
       }
     }
 
@@ -627,6 +654,13 @@
       }
       const modalContent = modalEl.querySelector('.modal-content');
       modalEl.classList.add('modal-backdrop-closing');
+
+      const restoreFocus = () => {
+        if (lastModalTriggerEl && typeof lastModalTriggerEl.focus === 'function' && document.contains(lastModalTriggerEl)) {
+          lastModalTriggerEl.focus();
+        }
+        lastModalTriggerEl = null;
+      };
 
       if (modalContent) {
         modalContent.classList.remove('animate-ios-open');
@@ -640,6 +674,7 @@
           modalEl.classList.remove('modal-backdrop-closing');
           modalContent.classList.remove('modal-closing');
           document.body.style.overflow = '';
+          restoreFocus();
           if (onClosedCallback) onClosedCallback();
         };
 
@@ -649,6 +684,7 @@
         modalEl.style.display = 'none';
         modalEl.classList.remove('modal-backdrop-closing');
         document.body.style.overflow = '';
+        restoreFocus();
         if (onClosedCallback) onClosedCallback();
       }
     }
@@ -1095,11 +1131,36 @@
       });
     }
 
-    // Event Listener Filter
+    // Event Listener Filter & Ekspor CSV
     filterKelas.addEventListener('change', renderTable);
     filterBab.addEventListener('change', renderTable);
     filterStatus.addEventListener('change', renderTable);
     searchNama.addEventListener('input', renderTable);
+
+    const btnExportCsv = document.getElementById('btn-export-csv');
+    if (btnExportCsv) {
+      btnExportCsv.addEventListener('click', () => {
+        const dataToExport = getFilteredTugas();
+        const rows = [
+          ['Nama Siswa', 'Kelas', 'Bagian / Bab', 'Versi', 'Waktu Pengiriman', 'Status Penilaian', 'Nilai', 'Catatan Guru', 'Catatan Siswa']
+        ];
+        dataToExport.forEach((item) => {
+          rows.push([
+            item.nama || '',
+            item.kelas || '',
+            item.bab || '',
+            `Versi ke-${item.versi || 1}`,
+            formatTanggal(item.dikirimPada),
+            item.labelStatus || 'Belum dinilai',
+            (item.nilai !== null && item.nilai !== undefined) ? item.nilai : '-',
+            item.catatan || '',
+            item.catatanSiswa || ''
+          ]);
+        });
+        const today = new Date().toISOString().slice(0, 10);
+        exportToCSV(`rekap_nilai_kti_${today}.csv`, rows);
+      });
+    }
 
     // 5. Penanganan Panel Pratinjau & Detail
     function openPreviewModal(groupItem, triggerEl) {
@@ -1117,7 +1178,7 @@
           btnDelModal.textContent = 'Hapus Siswa';
           btnDelModal.title = `Hapus seluruh data tugas siswa ${groupItem.nama}`;
           btnDelModal.addEventListener('click', () => {
-            handleDeleteStudent(groupItem);
+            handleDeleteStudent(selectedGroup || groupItem);
           });
           modalHeaderActions.appendChild(btnDelModal);
         }
@@ -1791,6 +1852,23 @@
           closeKelolaBabModal();
         } else if (previewModal && previewModal.style.display === 'flex') {
           closePreviewModal();
+        }
+      } else if (e.key === 'Tab') {
+        const activeModal = getActiveOpenModal();
+        if (!activeModal) return;
+        const modalContent = activeModal.querySelector('.modal-content');
+        if (!modalContent) return;
+        const focusables = Array.from(modalContent.querySelectorAll('a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+          .filter(el => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
         }
       }
     });

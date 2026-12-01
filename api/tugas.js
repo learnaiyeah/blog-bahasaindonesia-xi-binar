@@ -9,7 +9,7 @@ import { getSession } from './_auth.js';
  * @returns {string}
  */
 export function normalizeKey(nama, kelas, bab) {
-  const n = (nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const n = (nama || '').trim().toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_\-]/g, '') || 'siswa';
   const k = (kelas || '').trim().toLowerCase().replace(/\s+/g, ' ');
   const b = (bab || '').trim().toLowerCase().replace(/\s+/g, ' ');
   return `${n}|${k}|${b}`;

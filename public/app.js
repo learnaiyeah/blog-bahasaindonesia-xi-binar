@@ -59,6 +59,23 @@ export function formatWaktuRelatif(isoString) {
 }
 
 /**
+ * Mem-parse string tanggal deadline. Jika belum memiliki offset zona waktu (misal dari input datetime-local),
+ * diasumsikan sebagai waktu WIB (+07:00) agar konsisten di seluruh perangkat siswa dan server UTC.
+ * @param {string|Date} deadline
+ * @returns {number} Timestamp ms atau NaN
+ */
+function parseDeadlineTimestamp(deadline) {
+  if (!deadline) return NaN;
+  if (deadline instanceof Date) return deadline.getTime();
+  const str = String(deadline).trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) {
+    const withSeconds = str.length === 16 ? `${str}:00` : str;
+    return new Date(`${withSeconds}+07:00`).getTime();
+  }
+  return new Date(str).getTime();
+}
+
+/**
  * Memeriksa status pengumpulan terhadap batas waktu (deadline) bab.
  * @param {string|Date} dikirimPada
  * @param {string|Date} deadline
@@ -71,13 +88,13 @@ export function cekStatusDeadline(dikirimPada, deadline, deadlineAktif) {
   }
 
   const tKirim = new Date(dikirimPada).getTime();
-  const tDeadline = new Date(deadline).getTime();
+  const tDeadline = parseDeadlineTimestamp(deadline);
   if (isNaN(tKirim) || isNaN(tDeadline)) {
     return { adaDeadline: false, lewatDeadline: false, selisihText: '', detailDeadline: '' };
   }
 
   const diffMs = tKirim - tDeadline;
-  const detailDeadline = formatTanggal(deadline);
+  const detailDeadline = formatTanggal(new Date(tDeadline).toISOString());
 
   if (diffMs > 0) {
     // Terlambat
@@ -123,7 +140,7 @@ export function cekStatusDeadline(dikirimPada, deadline, deadlineAktif) {
  */
 export function hitungSisaWaktuDeadline(deadline) {
   if (!deadline) return { sudahLewat: false, text: '' };
-  const tDeadline = new Date(deadline).getTime();
+  const tDeadline = parseDeadlineTimestamp(deadline);
   if (isNaN(tDeadline)) return { sudahLewat: false, text: '' };
 
   const now = Date.now();

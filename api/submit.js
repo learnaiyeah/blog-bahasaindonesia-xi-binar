@@ -121,8 +121,20 @@ export default async function handler(req, res) {
   let versi = 1;
   try {
     const existing = await list({ prefix });
-    const existingCount = (existing.blobs || []).filter(b => b.pathname.endsWith('.json')).length;
-    versi = existingCount + 1;
+    const jsonBlobs = (existing.blobs || []).filter(b => b.pathname.endsWith('.json'));
+    let maxVersi = 0;
+    for (const jb of jsonBlobs) {
+      try {
+        const resp = await fetch(`${jb.url}?t=${Date.now()}`, { cache: 'no-store' });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && typeof data.versi === 'number' && data.versi > maxVersi) {
+            maxVersi = data.versi;
+          }
+        }
+      } catch {}
+    }
+    versi = (maxVersi > 0 ? maxVersi : jsonBlobs.length) + 1;
   } catch (err) {
     // Jika list gagal atau mode offline tanpa token, versi default 1
     console.warn('Gagal membaca prefix tugas untuk versi:', err?.message);
@@ -135,6 +147,7 @@ export default async function handler(req, res) {
     nama: cleanNama,
     kelas,
     bab,
+    kunciNama,
     fileUrl,
     fileNama: safeFilename,
     fileTipe,
