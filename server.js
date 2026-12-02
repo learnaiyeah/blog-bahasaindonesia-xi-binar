@@ -420,8 +420,13 @@ app.post('/api/submit', async (req, res) => {
   }
 });
 
-// 4. POST /api/login
+// 4. POST /api/login (juga menangani ?action=logout)
 app.post('/api/login', async (req, res) => {
+  if (req.query?.action === 'logout' || req.body?.action === 'logout') {
+    res.setHeader('Set-Cookie', buildLogoutCookie(req));
+    return res.status(200).json({ ok: true });
+  }
+
   const ip = getClientIp(req);
   const limitCheck = checkLoginRateLimit(ip);
   if (!limitCheck.allowed) {

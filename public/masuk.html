@@ -155,7 +155,12 @@
           throw new Error(data.error || 'Kata sandi tidak sesuai. Silakan periksa kembali.');
         }
 
-        window.location.href = data.redirect || '/daftar';
+        const targetRedirect = data.redirect || '/daftar';
+        if (window.navigateWithAppleTransition) {
+          window.navigateWithAppleTransition(targetRedirect);
+        } else {
+          window.location.href = targetRedirect;
+        }
       } catch (err) {
         showError(err.message || 'Terjadi kesalahan saat masuk. Silakan coba lagi.');
         btnLogin.disabled = false;

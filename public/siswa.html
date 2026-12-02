@@ -527,6 +527,9 @@
         }
 
         formCard.style.display = 'none';
+        successCard.classList.remove('card-spring-in');
+        void successCard.offsetWidth;
+        successCard.classList.add('card-spring-in');
         successCard.style.display = 'block';
         window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -552,6 +555,9 @@
       btnSubmit.disabled = false;
       btnSubmit.textContent = 'Kirim Naskah KTI';
       successCard.style.display = 'none';
+      formCard.classList.remove('card-spring-in');
+      void formCard.offsetWidth;
+      formCard.classList.add('card-spring-in');
       formCard.style.display = 'block';
       hideError();
     });

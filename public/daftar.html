@@ -2418,7 +2418,11 @@
       } catch {
         // Abaikan error jaringan saat logout
       }
-      window.location.href = '/';
+      if (window.navigateWithAppleTransition) {
+        window.navigateWithAppleTransition('/');
+      } else {
+        window.location.href = '/';
+      }
     });
 
     // Inisialisasi halaman

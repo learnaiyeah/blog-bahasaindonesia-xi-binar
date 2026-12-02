@@ -105,24 +105,8 @@ body {
 }
 
 /* ==========================================================================
-   Dynamic Island Floating Header (Apple-inspired aesthetic & View Transitions)
+   Dynamic Island Floating Header (Apple-inspired aesthetic)
    ========================================================================== */
-
-@view-transition {
-  navigation: auto;
-}
-
-::view-transition-old(dynamic-island),
-::view-transition-new(dynamic-island) {
-  animation-duration: 0.48s;
-  animation-timing-function: var(--apple-spring-smooth);
-  overflow: clip;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.24s;
-}
 
 header.app-header {
   position: sticky;
@@ -534,6 +518,13 @@ header.app-header .meta-tag {
   header.app-header .meta-tag {
     display: none;
   }
+  /* Optimasi GPU untuk perangkat mobile kelas menengah/bawah agar animasi tetap 60fps */
+  .card,
+  .role-card,
+  .mobile-tugas-card {
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+  }
 }
 
 /* Dynamic Island Keyframe Animations (Native CSS Spring Physics) & Accessibility */
@@ -588,9 +579,65 @@ header.app-header.island-launching {
 @media (prefers-reduced-motion: reduce) {
   header.app-header,
   header.app-header .btn,
+  main.container,
+  footer.app-footer,
+  .role-card,
+  .card,
+  .modal-backdrop,
+  .modal-content,
+  .card-spring-in,
   ::view-transition-group(*) {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Koreografi Transisi Halaman (GPU-Accelerated: hanya transform & opacity) */
+main.container {
+  animation: page-spring-enter 0.48s var(--apple-spring-smooth) both;
+  will-change: transform, opacity;
+}
+
+@keyframes page-spring-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+body.page-exiting main.container,
+body.page-exiting footer.app-footer {
+  animation: page-spring-exit 0.2s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+  pointer-events: none;
+}
+
+@keyframes page-spring-exit {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+
+.card-spring-in {
+  animation: card-spring-pop 0.45s var(--apple-spring-smooth) both;
+}
+
+@keyframes card-spring-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -921,15 +968,20 @@ h3 { font-size: 1.125rem; }
 
 .role-card {
   background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.75);
   border-radius: var(--radius-lg);
   padding: 1.5rem;
   text-align: center;
   text-decoration: none;
   color: inherit;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    transform 0.42s var(--apple-spring),
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.3s ease;
+  animation: card-spring-pop 0.56s var(--apple-spring-smooth) both;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -940,9 +992,13 @@ h3 { font-size: 1.125rem; }
     inset 0 -1px 2px 0 rgba(0, 0, 0, 0.03);
 }
 
+.role-card:nth-child(1) { animation-delay: 0.04s; }
+.role-card:nth-child(2) { animation-delay: 0.10s; }
+.role-card:nth-child(3) { animation-delay: 0.16s; }
+
 .role-card:hover {
-  transform: translateY(-3px) scale(1.015);
-  background: rgba(255, 255, 255, 0.9);
+  transform: translateY(-4px) scale(1.018);
+  background: rgba(255, 255, 255, 0.92);
   border-color: rgba(255, 255, 255, 0.95);
   box-shadow: 
     0 28px 50px -15px rgba(0, 40, 100, 0.12),
@@ -951,7 +1007,8 @@ h3 { font-size: 1.125rem; }
 }
 
 .role-card:active {
-  transform: scale(0.98);
+  transform: scale(0.965);
+  transition: transform 0.09s ease;
 }
 
 @media (max-width: 639.98px) {
@@ -1268,8 +1325,14 @@ textarea:focus {
 
 @media (min-width: 900px) {
   .filter-bar {
-    grid-template-columns: 1.2fr 1fr 1fr 1.2fr;
+    grid-template-columns: 0.95fr 1.15fr 1.35fr 1.25fr;
   }
+}
+
+.filter-bar .form-control {
+  height: 44px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* ==========================================================================
